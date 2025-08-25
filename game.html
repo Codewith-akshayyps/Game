@@ -1,0 +1,354 @@
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Stick Man Game</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link
+    rel="stylesheet"
+    href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.3/css/all.min.css"
+  />
+  <style>
+    /* Custom styles for stickman and game */
+    #gameCanvas {
+      background-color: #e0f2fe; /* light blue sky */
+      display: block;
+      margin: 0 auto;
+      border: 2px solid #0284c7; /* blue border */
+      border-radius: 0.5rem;
+    }
+  </style>
+</head>
+<body class="bg-sky-100 flex flex-col min-h-screen">
+  <header class="bg-blue-600 text-white p-4 text-center text-2xl font-bold select-none">
+    Stick Man Runner Game
+  </header>
+
+  <main class="flex-grow flex flex-col items-center justify-center p-4">
+    <canvas
+      id="gameCanvas"
+      width="600"
+      height="300"
+      class="rounded-lg shadow-lg"
+      aria-label="Stick man running game canvas"
+      role="img"
+    ></canvas>
+
+    <div class="mt-6 flex flex-col sm:flex-row items-center gap-4">
+      <button
+        id="startBtn"
+        class="bg-green-600 hover:bg-green-700 text-white font-semibold py-2 px-6 rounded shadow focus:outline-none focus:ring-2 focus:ring-green-400"
+      >
+        Start Game
+      </button>
+      <button
+        id="restartBtn"
+        class="bg-yellow-500 hover:bg-yellow-600 text-white font-semibold py-2 px-6 rounded shadow focus:outline-none focus:ring-2 focus:ring-yellow-300"
+        disabled
+      >
+        Restart
+      </button>
+      <div class="text-lg font-semibold text-gray-700 select-none">
+        Score: <span id="score">0</span>
+      </div>
+    </div>
+
+    <p class="mt-6 max-w-xl text-center text-gray-700">
+      Use <span class="font-bold">Spacebar</span> or <span class="font-bold">Up Arrow</span> to jump over obstacles.
+    </p>
+  </main>
+
+  <footer class="bg-blue-600 text-white text-center p-3 select-none">
+    &copy; 2024 Stick Man Game by Tailwind Expert
+  </footer>
+
+  <script>
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+
+    const startBtn = document.getElementById("startBtn");
+    const restartBtn = document.getElementById("restartBtn");
+    const scoreEl = document.getElementById("score");
+
+    const canvasWidth = canvas.width;
+    const canvasHeight = canvas.height;
+
+    // Game variables
+    let gameRunning = false;
+    let score = 0;
+    let animationFrameId;
+
+    // Gravity and jump
+    const gravity = 0.6;
+    const jumpForce = -12;
+
+    // Stickman properties
+    const stickman = {
+      x: 80,
+      y: 0,
+      width: 20,
+      height: 60,
+      velocityY: 0,
+      onGround: false,
+    };
+
+    // Ground level (y coordinate where stickman stands)
+    const groundY = canvasHeight - 50;
+
+    // Obstacles array
+    let obstacles = [];
+
+    // Obstacle properties
+    const obstacleWidth = 20;
+    const obstacleHeight = 40;
+    const obstacleSpeed = 6;
+
+    // Spawn obstacle every X frames
+    let obstacleSpawnTimer = 0;
+    const obstacleSpawnInterval = 90; // frames
+
+    // Stickman animation frames for running (simple arm/leg movement)
+    let stickmanRunFrame = 0;
+    const stickmanRunFrameCount = 20;
+
+    // Game over flag
+    let gameOver = false;
+
+    // Draw stickman function
+    function drawStickman(x, y, frame) {
+      /*
+      Stickman parts:
+      - Head: circle
+      - Body: vertical line
+      - Arms: lines swinging
+      - Legs: lines swinging
+      */
+
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.strokeStyle = "#111827"; // dark gray/black
+      ctx.lineWidth = 3;
+
+      // Head
+      const headRadius = 10;
+      ctx.beginPath();
+      ctx.arc(x, y - stickman.height + headRadius, headRadius, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Body
+      ctx.beginPath();
+      ctx.moveTo(x, y - stickman.height + headRadius * 2);
+      ctx.lineTo(x, y - 10);
+      ctx.stroke();
+
+      // Arms swinging
+      ctx.beginPath();
+      // Calculate arm swing angle based on frame
+      const armSwing = Math.sin((frame / stickmanRunFrameCount) * Math.PI * 2) * 20;
+      // Left arm
+      ctx.moveTo(x, y - stickman.height + headRadius * 3);
+      ctx.lineTo(x - 15, y - stickman.height + headRadius * 3 + armSwing);
+      // Right arm
+      ctx.moveTo(x, y - stickman.height + headRadius * 3);
+      ctx.lineTo(x + 15, y - stickman.height + headRadius * 3 - armSwing);
+      ctx.stroke();
+
+      // Legs swinging
+      ctx.beginPath();
+      const legSwing = Math.sin((frame / stickmanRunFrameCount) * Math.PI * 2) * 20;
+      // Left leg
+      ctx.moveTo(x, y - 10);
+      ctx.lineTo(x - 15, y - 10 + legSwing);
+      // Right leg
+      ctx.moveTo(x, y - 10);
+      ctx.lineTo(x + 15, y - 10 - legSwing);
+      ctx.stroke();
+    }
+
+    // Draw obstacle function
+    function drawObstacle(obstacle) {
+      ctx.fillStyle = "#dc2626"; // red
+      ctx.fillRect(obstacle.x, obstacle.y, obstacle.width, obstacle.height);
+
+      // Draw a simple face on obstacle (two eyes and a mouth)
+      ctx.fillStyle = "#fff";
+      // Eyes
+      ctx.beginPath();
+      ctx.arc(obstacle.x + 5, obstacle.y + 10, 3, 0, Math.PI * 2);
+      ctx.arc(obstacle.x + obstacle.width - 5, obstacle.y + 10, 3, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Mouth
+      ctx.beginPath();
+      ctx.moveTo(obstacle.x + 5, obstacle.y + obstacle.height - 10);
+      ctx.lineTo(obstacle.x + obstacle.width - 5, obstacle.y + obstacle.height - 10);
+      ctx.strokeStyle = "#fff";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+
+    // Draw ground
+    function drawGround() {
+      ctx.fillStyle = "#4ade80"; // green grass
+      ctx.fillRect(0, groundY, canvasWidth, canvasHeight - groundY);
+    }
+
+    // Clear canvas
+    function clearCanvas() {
+      ctx.clearRect(0, 0, canvasWidth, canvasHeight);
+    }
+
+    // Update game state
+    function update() {
+      if (!gameRunning) return;
+
+      // Update stickman position
+      stickman.velocityY += gravity;
+      stickman.y += stickman.velocityY;
+
+      if (stickman.y > groundY) {
+        stickman.y = groundY;
+        stickman.velocityY = 0;
+        stickman.onGround = true;
+      } else {
+        stickman.onGround = false;
+      }
+
+      // Spawn obstacles
+      obstacleSpawnTimer++;
+      if (obstacleSpawnTimer >= obstacleSpawnInterval) {
+        obstacleSpawnTimer = 0;
+        // Randomize obstacle height a bit
+        const heightVariation = Math.floor(Math.random() * 20) - 10;
+        obstacles.push({
+          x: canvasWidth + 20,
+          y: groundY + 10 - obstacleHeight + heightVariation,
+          width: obstacleWidth,
+          height: obstacleHeight,
+        });
+      }
+
+      // Move obstacles
+      for (let i = obstacles.length - 1; i >= 0; i--) {
+        obstacles[i].x -= obstacleSpeed;
+
+        // Remove off-screen obstacles
+        if (obstacles[i].x + obstacles[i].width < 0) {
+          obstacles.splice(i, 1);
+          score++;
+          scoreEl.textContent = score;
+        }
+      }
+
+      // Collision detection
+      for (const obstacle of obstacles) {
+        if (
+          stickman.x + stickman.width / 2 > obstacle.x &&
+          stickman.x - stickman.width / 2 < obstacle.x + obstacle.width &&
+          stickman.y > obstacle.y &&
+          stickman.y - stickman.height < obstacle.y + obstacle.height
+        ) {
+          // Collision detected
+          endGame();
+          break;
+        }
+      }
+    }
+
+    // Draw everything
+    function draw() {
+      clearCanvas();
+      drawGround();
+      drawStickman(stickman.x, stickman.y, stickmanRunFrame);
+      obstacles.forEach(drawObstacle);
+    }
+
+    // Game loop
+    function gameLoop() {
+      if (!gameRunning) return;
+
+      update();
+      draw();
+
+      stickmanRunFrame++;
+      if (stickmanRunFrame >= stickmanRunFrameCount) {
+        stickmanRunFrame = 0;
+      }
+
+      animationFrameId = requestAnimationFrame(gameLoop);
+    }
+
+    // Start game
+    function startGame() {
+      if (gameRunning) return;
+
+      gameRunning = true;
+      gameOver = false;
+      score = 0;
+      scoreEl.textContent = score;
+      obstacles = [];
+      stickman.y = groundY;
+      stickman.velocityY = 0;
+      stickman.onGround = true;
+      obstacleSpawnTimer = 0;
+      stickmanRunFrame = 0;
+
+      startBtn.disabled = true;
+      restartBtn.disabled = false;
+
+      gameLoop();
+    }
+
+    // End game
+    function endGame() {
+      gameRunning = false;
+      gameOver = true;
+      cancelAnimationFrame(animationFrameId);
+      startBtn.disabled = false;
+      restartBtn.disabled = true;
+
+      // Draw final frame with "Game Over" text
+      draw();
+      ctx.fillStyle = "rgba(0,0,0,0.6)";
+      ctx.fillRect(0, 0, canvasWidth, canvasHeight);
+      ctx.fillStyle = "#f87171"; // red-400
+      ctx.font = "48px 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("Game Over", canvasWidth / 2, canvasHeight / 2 - 20);
+      ctx.font = "24px 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif";
+      ctx.fillText(`Your Score: ${score}`, canvasWidth / 2, canvasHeight / 2 + 20);
+    }
+
+    // Restart game
+    function restartGame() {
+      if (gameRunning) return;
+      startGame();
+    }
+
+    // Jump function
+    function jump() {
+      if (!gameRunning) return;
+      if (stickman.onGround) {
+        stickman.velocityY = jumpForce;
+        stickman.onGround = false;
+      }
+    }
+
+    // Event listeners
+    startBtn.addEventListener("click", startGame);
+    restartBtn.addEventListener("click", restartGame);
+
+    window.addEventListener("keydown", (e) => {
+      if (e.code === "Space" || e.code === "ArrowUp") {
+        e.preventDefault();
+        jump();
+      }
+    });
+
+    // Initialize stickman on ground before game starts
+    stickman.y = groundY;
+    drawGround();
+    drawStickman(stickman.x, stickman.y, 0);
+  </script>
+</body>
+</html>
